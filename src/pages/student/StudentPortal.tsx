@@ -502,22 +502,23 @@ export default function StudentPortal() {
 
       let existingSess: (StudentSession & { id: string }) | null = null;
       if (matchingDocs.length > 0) {
+        // Sesi yang dihapus/disembunyikan guru (hiddenFromMonitor === true) tidak memblokir siswa untuk mengulang ujian
         const visible = matchingDocs.filter(d => !(d.data() as StudentSession).hiddenFromMonitor);
-        const pool = visible.length > 0 ? visible : matchingDocs;
-
-        const finished = pool.find(d => (d.data() as StudentSession).status === 'Selesai');
-        const disqualified = pool.find(d => (d.data() as StudentSession).status === 'Didiskualifikasi');
-        if (finished) {
-          existingSess = { ...(finished.data() as StudentSession), id: finished.id };
-        } else if (disqualified) {
-          existingSess = { ...(disqualified.data() as StudentSession), id: disqualified.id };
-        } else {
-          const sorted = [...pool].sort((a, b) => {
-            const sa = a.data() as StudentSession;
-            const sb = b.data() as StudentSession;
-            return (sb.lastActivity || sb.startTime || 0) - (sa.lastActivity || sa.startTime || 0);
-          });
-          existingSess = { ...(sorted[0].data() as StudentSession), id: sorted[0].id };
+        if (visible.length > 0) {
+          const finished = visible.find(d => (d.data() as StudentSession).status === 'Selesai');
+          const disqualified = visible.find(d => (d.data() as StudentSession).status === 'Didiskualifikasi');
+          if (finished) {
+            existingSess = { ...(finished.data() as StudentSession), id: finished.id };
+          } else if (disqualified) {
+            existingSess = { ...(disqualified.data() as StudentSession), id: disqualified.id };
+          } else {
+            const sorted = [...visible].sort((a, b) => {
+              const sa = a.data() as StudentSession;
+              const sb = b.data() as StudentSession;
+              return (sb.lastActivity || sb.startTime || 0) - (sa.lastActivity || sa.startTime || 0);
+            });
+            existingSess = { ...(sorted[0].data() as StudentSession), id: sorted[0].id };
+          }
         }
       }
 
@@ -696,6 +697,7 @@ export default function StudentPortal() {
             adminId: verifiedExam.adminId || studentProfile.adminId,
             deviceId: currentDeviceId,
             studentPhoto: resolvedPhoto,
+            hiddenFromMonitor: false,
             hiddenFromStudent: false,
           };
 
@@ -712,6 +714,13 @@ export default function StudentPortal() {
         6000,
         'Gagal terhubung ke server ujian. Periksa koneksi Anda.'
       );
+
+      if (!isResume) {
+        try {
+          localStorage.removeItem(`cbt_answers_${uid}_${verifiedExam.id}`);
+          localStorage.removeItem(`cbt_remaining_time_${uid}_${verifiedExam.id}`);
+        } catch {}
+      }
 
       sessionStorage.setItem('just_logged_in_student', 'true');
       sessionStorage.setItem('cbt_active_session_id', sessionDocId);

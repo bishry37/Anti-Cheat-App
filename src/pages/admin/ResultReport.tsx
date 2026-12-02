@@ -632,30 +632,55 @@ export default function ResultReport() {
     const { id, studentName } = confirmDelete;
     const targetSession = sessions.find(s => s.id === id) || allClassSessions.find(s => s.id === id);
     const targetExamId = targetSession?.examId || filterExam;
+    const normalizedTargetName = (studentName || targetSession?.studentName || '').trim().toUpperCase();
+    const exObj = targetExamId ? exams[targetExamId] : undefined;
+    const subName = exObj?.subjectId ? subjectsMap[exObj.subjectId] : undefined;
     setConfirmDelete(prev => ({ ...prev, isOpen: false }));
     try {
-      await updateDoc(doc(db, 'student_sessions', id), { hiddenFromMonitor: true });
-      if (studentName && user?.uid) {
+      const basePayload: Record<string, any> = { hiddenFromMonitor: true };
+      if (exObj?.title && !targetSession?.examTitle) basePayload.examTitle = exObj.title;
+      if (subName && !targetSession?.subjectName) basePayload.subjectName = subName;
+      if (exObj && targetSession?.showScoreToStudent === undefined) {
+        basePayload.showScoreToStudent = exObj.showScoreToStudent === true;
+      }
+      await updateDoc(doc(db, 'student_sessions', id), basePayload);
+
+      if (normalizedTargetName && user?.uid) {
         try {
           const snap = await getDocs(query(collection(db, 'student_sessions'), where('adminId', '==', user.uid)));
           const matchingDocs = snap.docs.filter(d => {
-            const data = d.data();
+            const data = d.data() as StudentSession;
             return (
-              data.studentName === studentName &&
+              d.id !== id &&
+              (data.studentName || '').trim().toUpperCase() === normalizedTargetName &&
               data.adminId === user.uid &&
               (!targetExamId || data.examId === targetExamId)
             );
           });
-          for (const d of matchingDocs) {
-            await updateDoc(d.ref, { hiddenFromMonitor: true }).catch(() => {});
-          }
+          await Promise.all(
+            matchingDocs.map(d => {
+              const data = d.data() as StudentSession;
+              const payload: Record<string, any> = { hiddenFromMonitor: true };
+              if (exObj?.title && !data.examTitle) payload.examTitle = exObj.title;
+              if (subName && !data.subjectName) payload.subjectName = subName;
+              if (exObj && data.showScoreToStudent === undefined) {
+                payload.showScoreToStudent = exObj.showScoreToStudent === true;
+              }
+              return updateDoc(d.ref, payload).catch(() => {});
+            })
+          );
         } catch (e) {
           console.warn("Hide duplicate session docs note:", e);
         }
       }
       // Refresh local list
-      setSessions(prev => prev.filter(s => s.id !== id && !(s.studentName === studentName && (!targetExamId || s.examId === targetExamId))));
-      setAllClassSessions(prev => prev.filter(s => s.id !== id && !(s.studentName === studentName && (!targetExamId || s.examId === targetExamId))));
+      const matchesRemoved = (s: StudentSession) =>
+        s.id === id ||
+        (!!normalizedTargetName &&
+          (s.studentName || '').trim().toUpperCase() === normalizedTargetName &&
+          (!targetExamId || s.examId === targetExamId));
+      setSessions(prev => prev.filter(s => !matchesRemoved(s)));
+      setAllClassSessions(prev => prev.filter(s => !matchesRemoved(s)));
       showToast('Hasil ujian berhasil dihapus');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, 'student_sessions');

@@ -611,9 +611,27 @@ export default function ExamMonitor() {
       }
     } else if (type === 'delete' && candidateId) {
       try {
+        const targetSess = sessions.find(s => s.id === candidateId);
         await updateDoc(doc(db, 'student_sessions', candidateId), {
           hiddenFromMonitor: true
         });
+        if (targetSess?.studentName && targetSess?.examId && user?.uid) {
+          const normalizedName = targetSess.studentName.trim().toUpperCase();
+          const dupes = sessions.filter(
+            s =>
+              s.id &&
+              s.id !== candidateId &&
+              (s.studentName || '').trim().toUpperCase() === normalizedName &&
+              s.examId === targetSess.examId
+          );
+          await Promise.all(
+            dupes.map(d =>
+              updateDoc(doc(db, 'student_sessions', d.id!), {
+                hiddenFromMonitor: true
+              }).catch(() => {})
+            )
+          );
+        }
         showToast('Siswa berhasil dihapus dari monitoring');
       } catch (err) {
         console.error(err);
