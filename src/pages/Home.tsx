@@ -167,7 +167,7 @@ export default function Home() {
     const enteredPin = studentPassword.trim();
 
     if (!enteredName || !enteredPin) {
-      setErrorMessage('Harap masukkan Nama Lengkap Siswa dan Password / PIN.');
+      setErrorMessage('Harap masukkan Nama Lengkap Siswa dan Password.');
       return;
     }
 
@@ -223,7 +223,7 @@ export default function Home() {
       );
 
       if (pinMatches.length === 0) {
-        setErrorMessage('Password / PIN siswa tidak sesuai. Periksa kembali PIN pada kartu ujian atau hubungi guru Anda.');
+        setErrorMessage('Password siswa tidak sesuai. Periksa kembali Password pada kartu ujian atau hubungi guru Anda.');
         return;
       }
 
@@ -396,7 +396,7 @@ export default function Home() {
                 ) : (
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 mb-4 text-center">
                     <p className="text-xs font-medium text-slate-600">
-                      Masuk menggunakan Nama Lengkap dan Password / PIN siswa yang terdaftar di kelas Anda.
+                      Masuk menggunakan Nama Lengkap dan Password siswa yang terdaftar di kelas Anda.
                     </p>
                   </div>
                 )}
@@ -423,10 +423,10 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Password / PIN Siswa */}
+                  {/* Password */}
                   <div>
                     <label htmlFor="student_pin_input" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Password / PIN Siswa
+                      Password
                     </label>
                     <div className="relative">
                       <KeyRound className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-amber-500" />
@@ -440,7 +440,7 @@ export default function Home() {
                         data-bwignore="true"
                         value={studentPassword}
                         onChange={(e) => setStudentPassword(e.target.value)}
-                        placeholder="MASUKKAN PASSWORD / PIN SISWA..."
+                        placeholder="MASUKKAN PASSWORD..."
                         className="w-full pl-11 pr-11 py-3.5 bg-slate-50 border border-slate-200 rounded-xl outline-none transition-all font-mono font-bold text-xs tracking-wider text-slate-800 placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:bg-white"
                         maxLength={20}
                       />

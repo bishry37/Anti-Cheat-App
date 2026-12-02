@@ -1375,11 +1375,6 @@ export default function StudentPortal() {
                                 </td>
                                 <td className="py-3.5 px-4">
                                   <div className="font-semibold text-slate-900">{examTitle}</div>
-                                  {s.packetName && (
-                                    <div className="text-xs text-slate-500 mt-0.5">
-                                      Paket {s.packetName}
-                                    </div>
-                                  )}
                                 </td>
                                 <td className="py-3.5 px-4 text-xs font-medium text-slate-700">
                                   {subName}
