@@ -41,7 +41,6 @@ import {
 } from 'firebase/firestore';
 import { Exam, Setting, StudentSession, Subject } from '../../types';
 import { StudentExamCard } from '../../components/StudentExamCard';
-import { StudentCardPhoto } from '../../components/StudentCardPhoto';
 import { deduplicateStudentSessions } from '../../utils/sessionUtils';
 import brandLogo from '../../assets/images/logo1.png';
 
@@ -730,17 +729,9 @@ export default function StudentPortal() {
             </nav>
 
             <div className="mt-auto p-4 border-t border-slate-800 shrink-0 bg-slate-800/30 space-y-3">
-              <div className="flex items-center gap-3 px-1">
-                <StudentCardPhoto
-                  photo={studentProfile.studentPhoto}
-                  studentName={studentProfile.studentName}
-                  className="w-9 h-11 rounded-md border border-slate-700"
-                  showPlaceholderLabel={false}
-                />
-                <div className="text-sm overflow-hidden flex-1">
-                  <div className="font-semibold text-white truncate leading-tight">{studentProfile.studentName}</div>
-                  <div className="text-xs text-slate-400 truncate mt-0.5">{studentProfile.className}</div>
-                </div>
+              <div className="px-1">
+                <div className="text-sm font-semibold text-white truncate leading-tight">{studentProfile.studentName}</div>
+                <div className="text-xs text-slate-400 truncate mt-0.5">{studentProfile.className}</div>
               </div>
               <button
                 type="button"
@@ -800,17 +791,9 @@ export default function StudentPortal() {
         </nav>
 
         <div className="mt-auto p-4 border-t border-slate-800 shrink-0 bg-slate-800/30 space-y-3">
-          <div className="flex items-center gap-3 px-1">
-            <StudentCardPhoto
-              photo={studentProfile.studentPhoto}
-              studentName={studentProfile.studentName}
-              className="w-9 h-12 rounded-md border border-slate-700"
-              showPlaceholderLabel={false}
-            />
-            <div className="text-sm overflow-hidden flex-1">
-              <div className="font-semibold text-white truncate leading-tight">{studentProfile.studentName}</div>
-              <div className="text-xs text-slate-400 truncate mt-0.5">{studentProfile.className}</div>
-            </div>
+          <div className="px-1">
+            <div className="text-sm font-semibold text-white truncate leading-tight">{studentProfile.studentName}</div>
+            <div className="text-xs text-slate-400 truncate mt-0.5">{studentProfile.className}</div>
           </div>
           <button
             type="button"
@@ -847,7 +830,7 @@ export default function StudentPortal() {
             <span className="hidden md:inline text-xs font-medium text-slate-500 truncate max-w-[240px]">
               {studentProfile.studentName} · {studentProfile.className}
             </span>
-            {activeTab !== 'ujian' && (
+            {activeTab !== 'ujian' && activeTab !== 'dashboard' && (
               <Link
                 to="/student/ujian"
                 className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
@@ -865,7 +848,7 @@ export default function StudentPortal() {
             {activeTab === 'dashboard' && (
               <div className="space-y-6">
                 {/* Header Greeting */}
-                <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="bg-white border border-slate-200 rounded-xl p-6">
                   <div>
                     <p className="text-xs font-semibold text-slate-500">
                       Portal Peserta Ujian · {setting?.schoolName || 'Exam Pro Plus'}
@@ -877,15 +860,6 @@ export default function StudentPortal() {
                       Kelas {studentProfile.className}
                       {setting?.motivationText ? ` · ${setting.motivationText}` : ''}
                     </p>
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <Link
-                      to="/student/ujian"
-                      className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold rounded-lg transition-colors inline-flex items-center gap-2 whitespace-nowrap"
-                    >
-                      <span>Mulai Ujian dengan Token</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </Link>
                   </div>
                 </div>
 

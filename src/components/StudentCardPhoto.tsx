@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { UserCircle } from 'lucide-react';
 import { formatPhotoUrl, getFallbackPhotoUrl } from '../utils/studentUtils';
 
@@ -21,9 +21,15 @@ export const StudentCardPhoto: React.FC<StudentCardPhotoProps> = ({
   const [currentSrc, setCurrentSrc] = useState<string | undefined>(formattedUrl);
   const [hasError, setHasError] = useState(false);
   const [triedFallback, setTriedFallback] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState<boolean>(!!formattedUrl);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const onStatusChangeRef = useRef(onStatusChange);
 
   useEffect(() => {
+    onStatusChangeRef.current = onStatusChange;
+  }, [onStatusChange]);
+
+  useLayoutEffect(() => {
     const formatted = formatPhotoUrl(photo);
     setCurrentSrc(formatted);
     setHasError(false);
@@ -31,12 +37,28 @@ export const StudentCardPhoto: React.FC<StudentCardPhotoProps> = ({
 
     if (!formatted) {
       setIsLoading(false);
-      onStatusChange?.('empty');
+      onStatusChangeRef.current?.('empty');
+    } else if (
+      imgRef.current &&
+      imgRef.current.complete &&
+      imgRef.current.naturalWidth > 0
+    ) {
+      setIsLoading(false);
+      onStatusChangeRef.current?.('success');
     } else {
       setIsLoading(true);
-      onStatusChange?.('loading');
+      onStatusChangeRef.current?.('loading');
     }
-  }, [photo, onStatusChange]);
+  }, [photo]);
+
+  useLayoutEffect(() => {
+    const imgEl = imgRef.current;
+    if (imgEl && currentSrc && imgEl.complete && imgEl.naturalWidth > 0) {
+      setIsLoading(false);
+      setHasError(false);
+      onStatusChangeRef.current?.('success');
+    }
+  }, [currentSrc]);
 
   const handleError = () => {
     if (!triedFallback && photo) {
@@ -44,18 +66,19 @@ export const StudentCardPhoto: React.FC<StudentCardPhotoProps> = ({
       if (fallback && fallback !== currentSrc) {
         setTriedFallback(true);
         setCurrentSrc(fallback);
+        setIsLoading(true);
         return;
       }
     }
     setHasError(true);
     setIsLoading(false);
-    onStatusChange?.('error');
+    onStatusChangeRef.current?.('error');
   };
 
   const handleLoad = () => {
     setIsLoading(false);
     setHasError(false);
-    onStatusChange?.('success');
+    onStatusChangeRef.current?.('success');
   };
 
   // If photo is not uploaded/provided, or if the link is broken: display clean photo frame with simple silhouette
@@ -80,16 +103,16 @@ export const StudentCardPhoto: React.FC<StudentCardPhotoProps> = ({
   return (
     <div className={`bg-slate-100 border border-slate-300 rounded overflow-hidden shrink-0 relative flex items-center justify-center ${className}`}>
       {isLoading && (
-        <div className="absolute inset-0 bg-slate-100 flex items-center justify-center z-10">
+        <div className="absolute inset-0 bg-slate-100 flex items-center justify-center z-10 pointer-events-none">
           <div className="w-3.5 h-3.5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
         </div>
       )}
       <img
+        ref={imgRef}
         src={currentSrc}
         alt={studentName || 'Foto Siswa'}
         className="w-full h-full object-cover transition-opacity duration-200"
         referrerPolicy="no-referrer"
-        crossOrigin="anonymous"
         onError={handleError}
         onLoad={handleLoad}
       />
