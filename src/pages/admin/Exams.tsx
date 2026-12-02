@@ -429,7 +429,7 @@ export default function Exams() {
             >
               <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
                 <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-                  {editingId ? 'Pengaturan Ujian' : 'Buat Jadwal Ujian Baru'}
+                  {editingId ? 'Edit Pengaturan Ujian' : 'Buat Pengaturan Ujian Baru'}
                 </h3>
                 <button 
                   type="button" 

@@ -131,6 +131,7 @@ export interface StudentSession {
   questionOrder?: string[];
   optionsOrder?: Record<string, string[]>;
   hiddenFromMonitor?: boolean;
+  clearedFromMonitor?: boolean;
   hiddenFromStudent?: boolean;
   subjectName?: string;
   showScoreToStudent?: boolean;

@@ -193,7 +193,7 @@ export default function ExamMonitor() {
         const receivedAt = Date.now();
         const data = snapshot.docs
           .map(d => ({ ...d.data(), id: d.id } as StudentSession))
-          .filter(s => !s.hiddenFromMonitor);
+          .filter(s => !s.hiddenFromMonitor && !s.clearedFromMonitor);
         data.forEach((s) => {
           if (!s.id) return;
           const ansCount = s.answers ? Object.keys(s.answers).length : 0;
@@ -452,7 +452,8 @@ export default function ExamMonitor() {
         correctCount,
         wrongCount,
         answers: cleanAnswers,
-        hiddenFromMonitor: false
+        hiddenFromMonitor: false,
+        clearedFromMonitor: false
       };
 
       await setDoc(doc(db, 'student_sessions', s.id!), updateData, { merge: true });
@@ -650,7 +651,7 @@ export default function ExamMonitor() {
         await Promise.all(finishedSessions.map(async (s) => {
           try {
             await updateDoc(doc(db, 'student_sessions', s.id!), {
-              hiddenFromMonitor: true
+              clearedFromMonitor: true
             });
             count++;
           } catch (e) {
@@ -1346,7 +1347,7 @@ export default function ExamMonitor() {
             {confirmDialog.type !== 'warning' ? (
               <p className="text-xs text-slate-500 leading-relaxed mb-5">
                 {confirmDialog.type === 'delete' && `Apakah Anda yakin ingin menghapus data sesi ujian untuk ${confirmDialog.candidateName}? Tindakan ini tidak dapat dibatalkan.`}
-                {confirmDialog.type === 'clear_history' && `Apakah Anda yakin ingin menghapus semua riwayat peserta yang sudah Selesai atau Didiskualifikasi dari daftar monitoring? Data hasil ujian tetap tersimpan aman di menu Laporan.`}
+                {confirmDialog.type === 'clear_history' && `Apakah Anda yakin ingin menghapus semua riwayat peserta yang sudah Selesai atau Didiskualifikasi dari daftar monitoring? Data nilai siswa di menu Hasil Ujian dan data Manajemen Ujian tetap tersimpan aman.`}
                 {confirmDialog.type === 'end_exam' && `Apakah Anda yakin ingin mengakhiri paksa ujian untuk ${confirmDialog.candidateName}? Mereka akan didiskualifikasi.`}
                 {confirmDialog.type === 'restore' && `Izinkan ${confirmDialog.candidateName} untuk melanjutkan kembali ujian yang sebelumnya didiskualifikasi?`}
                 {confirmDialog.type === 'finalize_exam' && `Selesaikan ujian untuk ${confirmDialog.candidateName} dan hitung nilainya sekarang? Status peserta akan diubah menjadi "Selesai" dan nilainya akan langsung tercatat di menu Hasil Ujian.`}

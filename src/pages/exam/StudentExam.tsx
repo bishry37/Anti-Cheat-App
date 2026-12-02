@@ -321,6 +321,7 @@ export default function StudentExam() {
         wrongCount,
         answers: cleanAnswers,
         hiddenFromMonitor: false,
+        clearedFromMonitor: false,
         examTitle: examVal.title || sessionVal.examTitle || 'Ujian',
         showScoreToStudent: examVal.showScoreToStudent === true,
       };

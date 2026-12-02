@@ -675,6 +675,7 @@ export default function StudentPortal() {
             packetName: verifiedExistingSession.packetName || assignedPacket || verifiedExam.packetName,
             studentPhoto: resolvedPhoto,
             hiddenFromMonitor: false,
+            clearedFromMonitor: false,
             hiddenFromStudent: false,
           }
         : {
@@ -698,6 +699,7 @@ export default function StudentPortal() {
             deviceId: currentDeviceId,
             studentPhoto: resolvedPhoto,
             hiddenFromMonitor: false,
+            clearedFromMonitor: false,
             hiddenFromStudent: false,
           };
 
