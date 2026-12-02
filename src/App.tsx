@@ -18,6 +18,7 @@ import Exams from './pages/admin/Exams';
 import QuestionBank from './pages/admin/QuestionBank';
 import AudioBank from './pages/admin/AudioBank';
 import StudentExam from './pages/exam/StudentExam';
+import StudentPortal from './pages/student/StudentPortal';
 
 function ProtectedAdminRoute({ children }: { children: React.ReactNode }) {
   const { user, isAdmin } = useAuth();
@@ -28,10 +29,16 @@ function ProtectedAdminRoute({ children }: { children: React.ReactNode }) {
   return children;
 }
 
-function ProtectedStudentRoute({ children }: { children: React.ReactNode }) {
-  const { user, isAdmin } = useAuth();
+function ProtectedStudentRoute({ children, requireProfile = false }: { children: React.ReactNode; requireProfile?: boolean }) {
+  const { user, isAdmin, studentProfile } = useAuth();
 
-  if (!user || isAdmin) {
+  if (isAdmin) {
+    return <Navigate to="/admin" replace />;
+  }
+  if (!user && !studentProfile) {
+    return <Navigate to="/" replace />;
+  }
+  if (requireProfile && !studentProfile) {
     return <Navigate to="/" replace />;
   }
   return children;
@@ -83,6 +90,22 @@ const router = createHashRouter([
         element: <Settings />,
       },
     ],
+  },
+  {
+    path: "/student",
+    element: <ProtectedStudentRoute requireProfile={true}><StudentPortal /></ProtectedStudentRoute>,
+  },
+  {
+    path: "/student/ujian",
+    element: <ProtectedStudentRoute requireProfile={true}><StudentPortal /></ProtectedStudentRoute>,
+  },
+  {
+    path: "/student/nilai",
+    element: <ProtectedStudentRoute requireProfile={true}><StudentPortal /></ProtectedStudentRoute>,
+  },
+  {
+    path: "/student/tata-tertib",
+    element: <ProtectedStudentRoute requireProfile={true}><StudentPortal /></ProtectedStudentRoute>,
   },
   {
     path: "/exam",

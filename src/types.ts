@@ -144,3 +144,22 @@ export interface Violation {
   status: string;
 }
 
+export interface StudentPortalClassMatch {
+  adminId?: string;
+  className: string;
+  classId?: string;
+  studentPhoto?: string;
+  pin: string;
+  nisn?: string;
+}
+
+export interface StudentPortalProfile {
+  studentName: string;
+  className: string;
+  classId?: string;
+  pin: string;
+  nisn?: string;
+  studentPhoto?: string;
+  adminId?: string;
+  matchedProfiles?: StudentPortalClassMatch[];
+}

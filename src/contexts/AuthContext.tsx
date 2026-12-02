@@ -1,12 +1,30 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, onAuthStateChanged, signOut, signInAnonymously, sendPasswordResetEmail, updatePassword, fetchSignInMethodsForEmail, EmailAuthProvider, reauthenticateWithCredential, setPersistence, browserSessionPersistence } from 'firebase/auth';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { auth } from '../lib/firebase';
+import { StudentPortalProfile } from '../types';
+
+const PORTAL_PROFILE_KEY = 'cbt_student_portal_profile';
+
+const readStoredPortalProfile = (): StudentPortalProfile | null => {
+  try {
+    const raw = sessionStorage.getItem(PORTAL_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.studentName === 'string' && typeof parsed.className === 'string') {
+      return parsed as StudentPortalProfile;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
 
 interface AuthContextType {
   user: any; // Allow the user state to hold either standard Firebase User or our custom mock student user object
   isAdmin: boolean;
   loading: boolean;
+  studentProfile: StudentPortalProfile | null;
+  setStudentPortalProfile: (profile: StudentPortalProfile | null) => void;
   loginAsStudent: () => Promise<string>;
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
@@ -21,6 +39,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<any>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [studentProfile, setStudentProfile] = useState<StudentPortalProfile | null>(() => readStoredPortalProfile());
+
+  const setStudentPortalProfile = (profile: StudentPortalProfile | null) => {
+    setStudentProfile(profile);
+    try {
+      if (profile) {
+        sessionStorage.setItem(PORTAL_PROFILE_KEY, JSON.stringify(profile));
+        if (profile.studentPhoto) {
+          sessionStorage.setItem('cbt_student_photo', profile.studentPhoto);
+        }
+      } else {
+        sessionStorage.removeItem(PORTAL_PROFILE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => {
     let resolved = false;
@@ -68,6 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(currentUser);
         if (!currentUser.isAnonymous) {
           setIsAdmin(true);
+          setStudentPortalProfile(null);
         } else {
           setIsAdmin(false);
         }
@@ -191,13 +227,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     sessionStorage.removeItem('cbt_student_user');
     sessionStorage.removeItem('just_logged_in_student');
     sessionStorage.removeItem('just_logged_in_admin');
-    await signOut(auth);
+    sessionStorage.removeItem(PORTAL_PROFILE_KEY);
+    sessionStorage.removeItem('cbt_active_session_id');
+    sessionStorage.removeItem('cbt_active_session_data');
+    sessionStorage.removeItem('cbt_student_photo');
+    setStudentProfile(null);
+    await signOut(auth).catch(() => {});
     setUser(null);
     setIsAdmin(false);
   };
 
   return (
-    <AuthContext.Provider value={{ user, isAdmin, loading, loginAsStudent, logout, resetPassword, changePassword, reauthenticate, checkEmailExists }}>
+    <AuthContext.Provider value={{ user, isAdmin, loading, studentProfile, setStudentPortalProfile, loginAsStudent, logout, resetPassword, changePassword, reauthenticate, checkEmailExists }}>
       {!loading && children}
     </AuthContext.Provider>
   );

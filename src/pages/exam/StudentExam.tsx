@@ -126,8 +126,16 @@ const CustomAudioPlayer = ({ audioItem, hasPlayedAudio, setHasPlayedAudio }: { a
 };
 
 export default function StudentExam() {
-  const { user, logout } = useAuth();
+  const { user, studentProfile, logout } = useAuth();
   const navigate = useNavigate();
+
+  const getActiveSessionDocId = useCallback((): string | undefined => {
+    try {
+      return sessionRef.current?.id || sessionStorage.getItem('cbt_active_session_id') || user?.uid;
+    } catch {
+      return sessionRef.current?.id || user?.uid;
+    }
+  }, [user?.uid]);
 
   const [session, setSession] = useState<StudentSession | null>(null);
   const [studentPhoto, setStudentPhoto] = useState<string | undefined>(
@@ -341,12 +349,7 @@ export default function StudentExam() {
         throw lastErr || new Error('Gagal menyimpan hasil ujian ke server.');
       }
 
-      // 2. Also ensure doc under user.uid is updated if docId is different
-      if (user?.uid && user.uid !== docId) {
-        setDoc(doc(db, 'student_sessions', user.uid), updateData, { merge: true }).catch(() => {});
-      }
-
-      // 3. Synchronize any matching session docs for this student and exam (single where query to avoid composite index requirement)
+      // 2. Synchronize any matching session docs for this student and exam (single where query to avoid composite index requirement)
       if (sessionVal.studentName && sessionVal.examId) {
         try {
           const matchQ = query(
@@ -356,7 +359,7 @@ export default function StudentExam() {
           const matchSnap = await getDocs(matchQ);
           for (const d of matchSnap.docs) {
             const dat = d.data();
-            if (dat.studentName === sessionVal.studentName && d.id !== docId && d.id !== user?.uid) {
+            if (dat.studentName === sessionVal.studentName && d.id !== docId) {
               setDoc(doc(db, 'student_sessions', d.id), updateData, { merge: true }).catch(() => {});
             }
           }
@@ -381,9 +384,13 @@ export default function StudentExam() {
       }
 
       // Clear local backup after successful sync
-      if (examVal.id && user?.uid) {
-        localStorage.removeItem(`cbt_answers_${user.uid}_${examVal.id}`);
-        localStorage.removeItem(`cbt_remaining_time_${user.uid}_${examVal.id}`);
+      if (examVal.id) {
+        localStorage.removeItem(`cbt_answers_${docId}_${examVal.id}`);
+        localStorage.removeItem(`cbt_remaining_time_${docId}_${examVal.id}`);
+        if (user?.uid) {
+          localStorage.removeItem(`cbt_answers_${user.uid}_${examVal.id}`);
+          localStorage.removeItem(`cbt_remaining_time_${user.uid}_${examVal.id}`);
+        }
       }
 
       // Safety: Exit fullscreen
@@ -454,10 +461,11 @@ export default function StudentExam() {
     async function loadData() {
       if (isCancelled) return;
       try {
+        const targetSessionDocId = getActiveSessionDocId() || user!.uid;
         let sessData: StudentSession | null = null;
         try {
           const sessSnap = await withFirestoreTimeout(
-            getDoc(doc(db, 'student_sessions', user!.uid)),
+            getDoc(doc(db, 'student_sessions', targetSessionDocId)),
             8000,
             'Timeout memuat sesi ujian.'
           );
@@ -475,9 +483,9 @@ export default function StudentExam() {
             try {
               const parsed = JSON.parse(cachedSession);
               if (parsed && parsed.examId && parsed.studentName) {
-                sessData = parsed;
+                sessData = { ...parsed, id: parsed.id || targetSessionDocId };
                 // Re-save to Firestore silently
-                setDoc(doc(db, 'student_sessions', user!.uid), parsed, { merge: true }).catch(() => {});
+                setDoc(doc(db, 'student_sessions', sessData.id!), parsed, { merge: true }).catch(() => {});
               }
             } catch (e) {}
           }
@@ -485,10 +493,13 @@ export default function StudentExam() {
 
         if (!sessData) {
           console.warn(`Session data not found (attempt ${retryCount + 1}/${MAX_RETRIES})...`);
-          scheduleRetryOrFail(2000, 'Sesi ujian Anda tidak ditemukan atau telah berakhir. Silakan kembali ke beranda dan login ulang.');
+          scheduleRetryOrFail(2000, 'Sesi ujian Anda tidak ditemukan atau telah berakhir. Silakan kembali ke halaman murid dan masukkan token ulang.');
           return;
         }
         if (isCancelled) return;
+
+        const resolvedDocId = sessData.id || targetSessionDocId;
+        sessionRef.current = { ...sessData, id: resolvedDocId };
 
         if (sessData.status === 'Tidak Fokus' || sessData.status === 'Melanggar') {
           sessData.status = 'Aktif';
@@ -497,11 +508,11 @@ export default function StudentExam() {
         // Immediately refresh lastActivity and set status to Aktif on load
         sessData.lastActivity = Date.now();
         sessData.status = 'Aktif';
-        updateDoc(doc(db, 'student_sessions', user!.uid), {
+        updateDoc(doc(db, 'student_sessions', resolvedDocId), {
           status: 'Aktif',
           lastActivity: Date.now()
         }).catch(() => {});
-        setSession(sessData);
+        setSession({ ...sessData, id: resolvedDocId });
 
         // Resolve student photo for exam page (prioritize session data, then class lookup)
         let photo = sessData.studentPhoto || undefined;
@@ -532,10 +543,12 @@ export default function StudentExam() {
           setStudentPhoto(undefined);
         }
 
-        // Merge with local storage backup to handle extreme connection / power failure cases (scoped by student UID)
+        // Merge with local storage backup to handle extreme connection / power failure cases
         let localBackup: Record<string, string> = {};
         try {
-          const stored = localStorage.getItem(`cbt_answers_${user.uid}_${sessData.examId}`);
+          const stored =
+            localStorage.getItem(`cbt_answers_${resolvedDocId}_${sessData.examId}`) ||
+            localStorage.getItem(`cbt_answers_${user!.uid}_${sessData.examId}`);
           if (stored) {
             localBackup = JSON.parse(stored);
           }
@@ -621,7 +634,9 @@ export default function StudentExam() {
           if (typeof sessData.remainingSeconds === 'number' && sessData.remainingSeconds > 0) {
             calculatedTimeLeft = sessData.remainingSeconds;
           } else {
-            const localSaved = localStorage.getItem(`cbt_remaining_time_${user.uid}_${exData.id}`);
+            const localSaved =
+              localStorage.getItem(`cbt_remaining_time_${resolvedDocId}_${exData.id}`) ||
+              localStorage.getItem(`cbt_remaining_time_${user!.uid}_${exData.id}`);
             if (localSaved && !isNaN(parseInt(localSaved, 10)) && parseInt(localSaved, 10) > 0) {
               calculatedTimeLeft = parseInt(localSaved, 10);
             } else {
@@ -820,7 +835,7 @@ export default function StudentExam() {
                 updatePayload.optionsOrder = generatedOptionsOrder;
               }
               if (Object.keys(updatePayload).length > 0) {
-                await updateDoc(doc(db, 'student_sessions', user.uid), updatePayload);
+                await updateDoc(doc(db, 'student_sessions', resolvedDocId), updatePayload);
               }
             } catch (e) {
               console.error("Gagal menyimpan metadata randomisasi ujian ke DB", e);
@@ -881,7 +896,7 @@ export default function StudentExam() {
   };
 
   // Listen to remote changes on session (for admin warnings/kicks/manual duration changes)
-  const activeSessionDocId = session?.id || user?.uid;
+  const activeSessionDocId = getActiveSessionDocId();
   useEffect(() => {
     if (!user || !activeSessionDocId) return;
     const unsub = onSnapshot(doc(db, 'student_sessions', activeSessionDocId), (docSnap) => {
@@ -995,7 +1010,9 @@ export default function StudentExam() {
 
     try {
       // Fetch latest session data directly from Firestore for accuracy and to prevent race conditions
-      const docRef = doc(db, 'student_sessions', user!.uid);
+      const activeDocId = getActiveSessionDocId();
+      if (!activeDocId) return;
+      const docRef = doc(db, 'student_sessions', activeDocId);
       const docSnap = await getDoc(docRef);
       if (!docSnap.exists()) return;
       
@@ -1079,7 +1096,9 @@ export default function StudentExam() {
       // Reset active violation state when student returns back to the exam page
       isViolationActiveRef.current = false;
       try {
-        const docRef = doc(db, 'student_sessions', user!.uid);
+        const activeDocId = getActiveSessionDocId();
+        if (!activeDocId) return;
+        const docRef = doc(db, 'student_sessions', activeDocId);
         const docSnap = await getDoc(docRef);
         if (docSnap.exists()) {
           const freshData = docSnap.data() as StudentSession;
@@ -1245,8 +1264,9 @@ export default function StudentExam() {
     isViolationActiveRef.current = false;
     hasEnteredFullscreenOnceRef.current = true;
     setIsFullscreen(true);
-    if (user && sessionRef.current?.status !== 'Selesai' && !isSubmittingOrFinishedRef.current) {
-      updateDoc(doc(db, 'student_sessions', user.uid), {
+    const activeDocId = getActiveSessionDocId();
+    if (activeDocId && sessionRef.current?.status !== 'Selesai' && !isSubmittingOrFinishedRef.current) {
+      updateDoc(doc(db, 'student_sessions', activeDocId), {
         status: 'Aktif',
         lastActivity: Date.now()
       }).catch(() => {});
@@ -1296,21 +1316,22 @@ export default function StudentExam() {
     const heartbeat = setInterval(() => {
       if (isSubmittingOrFinishedRef.current || sessionRef.current?.status === 'Selesai') return;
       const curSecs = timeLeftRef.current;
-      if (user?.uid) {
-        updateDoc(doc(db, 'student_sessions', user.uid), {
+      const activeDocId = getActiveSessionDocId();
+      if (activeDocId) {
+        updateDoc(doc(db, 'student_sessions', activeDocId), {
           lastActivity: Date.now(),
           remainingSeconds: curSecs
         }).catch(()=>{});
         if (session.examId) {
           try {
-            localStorage.setItem(`cbt_remaining_time_${user.uid}_${session.examId}`, String(curSecs));
+            localStorage.setItem(`cbt_remaining_time_${activeDocId}_${session.examId}`, String(curSecs));
           } catch (e) {}
         }
       }
     }, 30000); // every 30s to preserve Firestore write quota while staying well under 180s offline threshold
 
     return () => { clearInterval(timer); clearInterval(heartbeat); };
-  }, [session?.status, session?.examId, user?.uid, isFullscreen, isSubmittingOrFinished, submitExam]);
+  }, [session?.status, session?.examId, user?.uid, isFullscreen, isSubmittingOrFinished, submitExam, getActiveSessionDocId]);
 
   // Throttled interaction heartbeat to update lastActivity in Firestore on mobile user interaction
   const lastActivityUpdateRef = useRef<number>(0);
@@ -1319,10 +1340,11 @@ export default function StudentExam() {
 
     const handleUserInteraction = () => {
       const now = Date.now();
+      const activeDocId = getActiveSessionDocId();
       // Update at most once every 30 seconds on touch/scroll to keep online status fresh without wasting quota
-      if (now - lastActivityUpdateRef.current > 30000) {
+      if (activeDocId && now - lastActivityUpdateRef.current > 30000) {
         lastActivityUpdateRef.current = now;
-        updateDoc(doc(db, 'student_sessions', user.uid), {
+        updateDoc(doc(db, 'student_sessions', activeDocId), {
           lastActivity: now,
           remainingSeconds: timeLeftRef.current
         }).catch(() => {});
@@ -1370,9 +1392,10 @@ export default function StudentExam() {
       answerDebounceTimerRef.current = null;
     }
 
-    if (user) {
+    const activeDocId = getActiveSessionDocId();
+    if (activeDocId) {
       try {
-        await updateDoc(doc(db, 'student_sessions', user.uid), {
+        await updateDoc(doc(db, 'student_sessions', activeDocId), {
           lastQuestionIndex: newIndex,
           lastActivity: Date.now(),
           remainingSeconds: timeLeftRef.current,
@@ -1389,18 +1412,20 @@ export default function StudentExam() {
     setAnswers(newAnswers);
     answersRef.current = newAnswers;
 
-    // Backup answers locally in case of electricity / connection loss (scoped by student UID)
-    if (session?.examId && user?.uid) {
+    const activeDocId = getActiveSessionDocId();
+    // Backup answers locally in case of electricity / connection loss
+    if (session?.examId && activeDocId) {
       try {
-        localStorage.setItem(`cbt_answers_${user.uid}_${session.examId}`, JSON.stringify(newAnswers));
-        localStorage.setItem(`cbt_remaining_time_${user.uid}_${session.examId}`, String(timeLeftRef.current));
+        localStorage.setItem(`cbt_answers_${activeDocId}_${session.examId}`, JSON.stringify(newAnswers));
+        localStorage.setItem(`cbt_remaining_time_${activeDocId}_${session.examId}`, String(timeLeftRef.current));
       } catch (e) {}
     }
 
     const saveToServer = async () => {
-      if (!user?.uid || isSubmittingOrFinishedRef.current || sessionRef.current?.status === 'Selesai') return;
+      const docId = getActiveSessionDocId();
+      if (!docId || isSubmittingOrFinishedRef.current || sessionRef.current?.status === 'Selesai') return;
       try {
-        await updateDoc(doc(db, 'student_sessions', user.uid), {
+        await updateDoc(doc(db, 'student_sessions', docId), {
           answers: answersRef.current,
           remainingSeconds: timeLeftRef.current,
           lastActivity: Date.now()
@@ -1462,8 +1487,20 @@ export default function StudentExam() {
           </div>
           <h2 className="text-xl font-bold text-slate-800 mb-2">Akses Ditolak</h2>
           <p className="text-slate-500 mb-6 text-sm">{loadError}</p>
-          <button onClick={async () => { await logout(); navigate('/'); }} className="bg-slate-900 hover:bg-slate-800 text-white px-6 py-2 rounded-lg font-medium transition-colors w-full">
-            Kembali ke Beranda
+          <button
+            onClick={async () => {
+              sessionStorage.removeItem('cbt_active_session_id');
+              sessionStorage.removeItem('cbt_active_session_data');
+              if (studentProfile) {
+                navigate('/student');
+              } else {
+                await logout();
+                navigate('/');
+              }
+            }}
+            className="bg-slate-900 hover:bg-slate-800 text-white px-6 py-2 rounded-lg font-medium transition-colors w-full cursor-pointer"
+          >
+            {studentProfile ? 'Kembali ke Halaman Murid' : 'Kembali ke Beranda'}
           </button>
         </div>
       </div>
@@ -1510,8 +1547,20 @@ export default function StudentExam() {
               </div>
             </div>
           )}
-          <button onClick={async () => { await logout(); navigate('/'); }} className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-medium transition-colors w-full">
-            Kembali ke Beranda
+          <button
+            onClick={async () => {
+              sessionStorage.removeItem('cbt_active_session_id');
+              sessionStorage.removeItem('cbt_active_session_data');
+              if (studentProfile) {
+                navigate('/student/nilai');
+              } else {
+                await logout();
+                navigate('/');
+              }
+            }}
+            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-medium transition-colors w-full cursor-pointer"
+          >
+            {studentProfile ? 'Kembali ke Halaman Murid' : 'Kembali ke Beranda'}
           </button>
         </div>
       </div>
