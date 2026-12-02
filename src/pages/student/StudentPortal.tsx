@@ -1023,61 +1023,6 @@ export default function StudentPortal() {
                         </ol>
                       </div>
                     </div>
-
-                    {/* Recent Exam Results Preview */}
-                    <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
-                      <div className="flex items-center justify-between mb-3">
-                        <h4 className="text-base font-bold text-slate-900">Riwayat Ujian Terakhir</h4>
-                        <Link
-                          to="/student/nilai"
-                          className="text-xs font-semibold text-blue-600 hover:underline whitespace-nowrap"
-                        >
-                          Lihat Semua
-                        </Link>
-                      </div>
-
-                      {loadingHistory ? (
-                        <div className="py-6 flex items-center justify-center text-slate-400 text-xs gap-2">
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Memuat riwayat...</span>
-                        </div>
-                      ) : historySessions.length === 0 ? (
-                        <p className="text-xs text-slate-500 py-4">
-                          Belum ada riwayat ujian tercatat. Masuk ke menu Ujian untuk memulai.
-                        </p>
-                      ) : (
-                        <div className="divide-y divide-slate-100">
-                          {historySessions.slice(0, 3).map(s => {
-                            const ex = examsMap[s.examId];
-                            const subName = subjectsMap[ex?.subjectId || s.subjectId] || s.subjectName || 'Mata Pelajaran';
-                            const canShowScore = isScorePublishedForSession(s) && s.status === 'Selesai' && typeof s.score === 'number';
-                            return (
-                              <div key={s.id} className="py-3 flex items-center justify-between gap-4">
-                                <div className="min-w-0">
-                                  <div className="text-sm font-semibold text-slate-900 truncate">
-                                    {ex?.title || s.examTitle || 'Ujian'}
-                                  </div>
-                                  <div className="text-xs text-slate-500 truncate mt-0.5">
-                                    {subName} · {formatDateTime(s.endTime || s.startTime)}
-                                  </div>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  {canShowScore ? (
-                                    <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
-                                      {Number(s.score).toFixed(1)}
-                                    </span>
-                                  ) : (
-                                    <span className="text-xs font-medium text-slate-500">
-                                      {s.status === 'Selesai' ? 'Terkumpul' : s.status}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
                   </div>
                 </div>
               </div>
