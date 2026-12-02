@@ -1103,8 +1103,19 @@ export default function StudentPortal() {
                         type="text"
                         value={tokenInput}
                         onChange={e => {
-                          setTokenInput(e.target.value.toUpperCase());
+                          const nextVal = e.target.value.toUpperCase();
+                          setTokenInput(nextVal);
                           setTokenError('');
+                          if (
+                            verifiedExam &&
+                            (!nextVal.trim() ||
+                              nextVal.trim() !== (verifiedExam.activeToken || '').trim().toUpperCase())
+                          ) {
+                            setVerifiedExam(null);
+                            setVerifiedSubjectName('');
+                            setVerifiedClassName('');
+                            setVerifiedExistingSession(null);
+                          }
                         }}
                         placeholder="CONTOH: AB12CD"
                         maxLength={6}
