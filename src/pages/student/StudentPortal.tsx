@@ -90,6 +90,24 @@ const formatDateTime = (ts?: number): string => {
   }
 };
 
+const getDurationDisplay = (s: StudentSession): string => {
+  if (s.status === 'Didiskualifikasi') return '-';
+  if (!s.startTime) return '-';
+  const end = s.endTime || (s.status === 'Selesai' ? s.lastActivity : Date.now());
+  if (!end) return '-';
+  const diffMs = end - s.startTime;
+  if (diffMs <= 0) return '0 detik';
+
+  const totalSecs = Math.floor(diffMs / 1000);
+  const h = Math.floor(totalSecs / 3600);
+  const m = Math.floor((totalSecs % 3600) / 60);
+  const sPart = totalSecs % 60;
+
+  if (h > 0) return `${h} jam ${m} menit ${sPart} detik`;
+  if (m > 0) return `${m} menit ${sPart} detik`;
+  return `${sPart} detik`;
+};
+
 export default function StudentPortal() {
   const { user, studentProfile, loginAsStudent, logout } = useAuth();
   const location = useLocation();
@@ -115,7 +133,6 @@ export default function StudentPortal() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState('');
   const [gradeSearch, setGradeSearch] = useState('');
-  const [gradeStatusFilter, setGradeStatusFilter] = useState<'all' | 'Selesai'>('all');
   const [confirmDeleteModal, setConfirmDeleteModal] = useState<{
     isOpen: boolean;
     items: StudentSession[];
@@ -368,19 +385,16 @@ export default function StudentPortal() {
   // Filtered grade history list
   const filteredHistory = useMemo(() => {
     return historySessions.filter(s => {
-      if (gradeStatusFilter !== 'all' && s.status !== gradeStatusFilter) {
-        return false;
-      }
       if (gradeSearch.trim()) {
         const q = gradeSearch.trim().toLowerCase();
         const examTitle = (examsMap[s.examId]?.title || s.examTitle || '').toLowerCase();
         const subId = examsMap[s.examId]?.subjectId || s.subjectId;
-        const subName = (subjectsMap[subId] || '').toLowerCase();
+        const subName = (subjectsMap[subId] || s.subjectName || '').toLowerCase();
         if (!examTitle.includes(q) && !subName.includes(q)) return false;
       }
       return true;
     });
-  }, [historySessions, gradeStatusFilter, gradeSearch, examsMap, subjectsMap]);
+  }, [historySessions, gradeSearch, examsMap, subjectsMap]);
 
   // Verify Exam Token Handler
   const handleVerifyToken = async (e?: React.FormEvent) => {
@@ -898,12 +912,6 @@ export default function StudentPortal() {
               <h2 className="font-bold text-slate-900 truncate">{pageTitleMap[activeTab]}</h2>
             </div>
           </div>
-
-          <div className="flex items-center gap-4 shrink-0">
-            <span className="hidden md:inline text-xs font-medium text-slate-500 truncate max-w-[240px]">
-              {studentProfile.studentName} · {studentProfile.className}
-            </span>
-          </div>
         </header>
 
         {/* Scrollable Workspace Area */}
@@ -1300,7 +1308,7 @@ export default function StudentPortal() {
 
                 {/* Filters & Table */}
                 <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                  <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-3">
                     <div className="relative flex-1 max-w-sm">
                       <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
@@ -1310,26 +1318,6 @@ export default function StudentPortal() {
                         placeholder="Cari nama ujian atau mata pelajaran..."
                         className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:border-blue-500"
                       />
-                    </div>
-
-                    <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
-                      {[
-                        { id: 'all', label: 'Semua' },
-                        { id: 'Selesai', label: 'Selesai' },
-                      ].map(opt => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setGradeStatusFilter(opt.id as 'all' | 'Selesai')}
-                          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                            gradeStatusFilter === opt.id
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
                     </div>
                   </div>
 
@@ -1358,8 +1346,10 @@ export default function StudentPortal() {
                         <thead>
                           <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                             <th className="py-3 px-4 w-12 text-center">No</th>
-                            <th className="py-3 px-4">Nama Ujian & Mata Pelajaran</th>
+                            <th className="py-3 px-4">Nama Ujian</th>
+                            <th className="py-3 px-4">Mata Pelajaran</th>
                             <th className="py-3 px-4 whitespace-nowrap">Waktu Pengerjaan</th>
+                            <th className="py-3 px-4 whitespace-nowrap">Durasi</th>
                             <th className="py-3 px-4 text-center whitespace-nowrap">Soal Terjawab</th>
                             <th className="py-3 px-4 whitespace-nowrap">Status</th>
                             <th className="py-3 px-4 text-right whitespace-nowrap">Nilai Akhir</th>
@@ -1385,13 +1375,20 @@ export default function StudentPortal() {
                                 </td>
                                 <td className="py-3.5 px-4">
                                   <div className="font-semibold text-slate-900">{examTitle}</div>
-                                  <div className="text-xs text-slate-500 mt-0.5">
-                                    {subName}
-                                    {s.packetName ? ` · Paket ${s.packetName}` : ''}
-                                  </div>
+                                  {s.packetName && (
+                                    <div className="text-xs text-slate-500 mt-0.5">
+                                      Paket {s.packetName}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-3.5 px-4 text-xs font-medium text-slate-700">
+                                  {subName}
                                 </td>
                                 <td className="py-3.5 px-4 text-xs text-slate-600 font-mono tabular-nums whitespace-nowrap">
                                   {formatDateTime(s.endTime || s.startTime)}
+                                </td>
+                                <td className="py-3.5 px-4 text-xs text-slate-600 font-mono tabular-nums whitespace-nowrap">
+                                  {getDurationDisplay(s)}
                                 </td>
                                 <td className="py-3.5 px-4 text-center text-xs font-mono text-slate-700 tabular-nums whitespace-nowrap">
                                   {totalQ > 0 ? `${answeredCount} / ${totalQ}` : `${answeredCount} Soal`}
@@ -1416,15 +1413,8 @@ export default function StudentPortal() {
                                 </td>
                                 <td className="py-3.5 px-4 text-right whitespace-nowrap">
                                   {canShowScore ? (
-                                    <div>
-                                      <div className="font-mono text-base font-bold text-slate-900 tabular-nums">
-                                        {Number(s.score).toFixed(1)}
-                                      </div>
-                                      {typeof s.correctCount === 'number' && typeof s.wrongCount === 'number' && (
-                                        <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                                          Benar {s.correctCount} · Salah {s.wrongCount}
-                                        </div>
-                                      )}
+                                    <div className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                                      {Number(s.score).toFixed(1)}
                                     </div>
                                   ) : isFinished ? (
                                     <span className="text-xs text-slate-500">

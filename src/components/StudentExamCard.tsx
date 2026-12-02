@@ -77,7 +77,7 @@ export const StudentExamCard: React.FC<StudentExamCardProps> = ({
             </div>
             <div>
               <div className="text-[8px] font-bold text-amber-700 uppercase tracking-wider flex items-center gap-0.5">
-                <Key className="w-2.5 h-2.5" /> PIN
+                <Key className="w-2.5 h-2.5" /> PASSWORD
               </div>
               <div className="text-xs font-mono font-black text-amber-900 bg-amber-50 border border-amber-300 px-2 py-1 rounded text-center tracking-widest mt-0.5 tabular-nums">
                 {pin}
