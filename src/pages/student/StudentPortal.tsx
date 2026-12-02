@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -14,9 +14,7 @@ import {
   BookOpen,
   CheckCircle2,
   AlertTriangle,
-  ArrowRight,
   Loader2,
-  RefreshCw,
   Printer,
   Search,
   ListChecks,
@@ -118,12 +116,12 @@ export default function StudentPortal() {
   const [historyError, setHistoryError] = useState('');
   const [gradeSearch, setGradeSearch] = useState('');
   const [gradeStatusFilter, setGradeStatusFilter] = useState<'all' | 'Selesai' | 'Aktif' | 'Didiskualifikasi'>('all');
-  const [selectedHistoryIds, setSelectedHistoryIds] = useState<string[]>([]);
   const [confirmDeleteModal, setConfirmDeleteModal] = useState<{
     isOpen: boolean;
     items: StudentSession[];
   }>({ isOpen: false, items: [] });
   const [deletingHistory, setDeletingHistory] = useState(false);
+  const hasLoadedHistoryOnceRef = useRef(false);
 
   // Exam Token Lookup & Start state
   const [tokenInput, setTokenInput] = useState('');
@@ -224,16 +222,14 @@ export default function StudentPortal() {
       deduped.sort((a, b) => (b.endTime || b.lastActivity || b.startTime || 0) - (a.endTime || a.lastActivity || a.startTime || 0));
       setRawHistorySessions(rawList);
       setHistorySessions(deduped);
-      setSelectedHistoryIds([]);
 
-      // Fetch unique exams & subjects referenced
+      // Always fetch latest exam settings (e.g. showScoreToStudent toggle by teacher)
       const uniqueExamIds = Array.from(new Set(deduped.map(s => s.examId).filter(Boolean)));
       const nextExamsMap: Record<string, Exam> = { ...examsMap };
-      const missingExamIds = uniqueExamIds.filter(id => !nextExamsMap[id]);
 
-      if (missingExamIds.length > 0) {
+      if (uniqueExamIds.length > 0) {
         const examSnaps = await Promise.all(
-          missingExamIds.map(id => getDoc(doc(db, 'exams', id)).catch(() => null))
+          uniqueExamIds.map(id => getDoc(doc(db, 'exams', id)).catch(() => null))
         );
         examSnaps.forEach(snap => {
           if (snap && snap.exists()) {
@@ -265,7 +261,7 @@ export default function StudentPortal() {
       }
     } catch (err: any) {
       console.error('Gagal memuat riwayat ujian siswa:', err);
-      setHistoryError(err?.message || 'Gagal memuat riwayat nilai. Silakan tekan Muat Ulang.');
+      setHistoryError(err?.message || 'Gagal memuat riwayat nilai.');
     } finally {
       setLoadingHistory(false);
     }
@@ -273,16 +269,24 @@ export default function StudentPortal() {
 
   useEffect(() => {
     if (studentProfile) {
+      hasLoadedHistoryOnceRef.current = true;
       fetchStudentHistory();
     }
   }, [studentProfile?.studentName]);
+
+  useEffect(() => {
+    if (studentProfile && activeTab === 'nilai') {
+      if (hasLoadedHistoryOnceRef.current) {
+        fetchStudentHistory();
+      }
+    }
+  }, [activeTab]);
 
   const isScorePublishedForSession = useCallback(
     (s: StudentSession): boolean => {
       const ex = examsMap[s.examId];
       if (ex) return ex.showScoreToStudent === true;
-      if (s.showScoreToStudent !== undefined) return s.showScoreToStudent === true;
-      return true;
+      return s.showScoreToStudent === true;
     },
     [examsMap]
   );
@@ -327,7 +331,6 @@ export default function StudentPortal() {
             !itemsToHide.some(item => item.examId === s.examId && (!item.adminId || !s.adminId || item.adminId === s.adminId))
         )
       );
-      setSelectedHistoryIds(prev => prev.filter(id => !targetDocIds.has(id)));
       setConfirmDeleteModal({ isOpen: false, items: [] });
     } catch (err: any) {
       console.error('Gagal menghapus riwayat ujian siswa:', err);
@@ -904,14 +907,6 @@ export default function StudentPortal() {
             <span className="hidden md:inline text-xs font-medium text-slate-500 truncate max-w-[240px]">
               {studentProfile.studentName} · {studentProfile.className}
             </span>
-            {activeTab !== 'ujian' && activeTab !== 'dashboard' && (
-              <Link
-                to="/student/ujian"
-                className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                Masuk Ujian
-              </Link>
-            )}
           </div>
         </header>
 
@@ -1278,22 +1273,11 @@ export default function StudentPortal() {
               <div className="space-y-6">
                 {/* Summary Strip */}
                 <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
-                    <div>
-                      <h3 className="text-lg font-bold text-slate-900">Riwayat Ujian & Daftar Nilai</h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {studentProfile.studentName} · Kelas {studentProfile.className}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={fetchStudentHistory}
-                      disabled={loadingHistory}
-                      className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 self-start sm:self-auto"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${loadingHistory ? 'animate-spin' : ''}`} />
-                      <span>Muat Ulang</span>
-                    </button>
+                  <div className="pb-5 border-b border-slate-100">
+                    <h3 className="text-lg font-bold text-slate-900">Riwayat Ujian & Daftar Nilai</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {studentProfile.studentName} · Kelas {studentProfile.className}
+                    </p>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5">
@@ -1332,44 +1316,26 @@ export default function StudentPortal() {
                       />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {selectedHistoryIds.length > 0 && (
+                    <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+                      {[
+                        { id: 'all', label: 'Semua' },
+                        { id: 'Selesai', label: 'Selesai' },
+                        { id: 'Aktif', label: 'Berjalan' },
+                        { id: 'Didiskualifikasi', label: 'Diskualifikasi' },
+                      ].map(opt => (
                         <button
+                          key={opt.id}
                           type="button"
-                          onClick={() => {
-                            const items = filteredHistory.filter(s => s.id && selectedHistoryIds.includes(s.id));
-                            if (items.length > 0) {
-                              setConfirmDeleteModal({ isOpen: true, items });
-                            }
-                          }}
-                          className="px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          onClick={() => setGradeStatusFilter(opt.id as any)}
+                          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                            gradeStatusFilter === opt.id
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Hapus Terpilih ({selectedHistoryIds.length})</span>
+                          {opt.label}
                         </button>
-                      )}
-
-                      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
-                        {[
-                          { id: 'all', label: 'Semua' },
-                          { id: 'Selesai', label: 'Selesai' },
-                          { id: 'Aktif', label: 'Berjalan' },
-                          { id: 'Didiskualifikasi', label: 'Diskualifikasi' },
-                        ].map(opt => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setGradeStatusFilter(opt.id as any)}
-                            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                              gradeStatusFilter === opt.id
-                                ? 'bg-white text-slate-900 shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
+                      ))}
                     </div>
                   </div>
 
@@ -1386,43 +1352,18 @@ export default function StudentPortal() {
                       <span className="text-xs font-medium">Memuat daftar nilai...</span>
                     </div>
                   ) : filteredHistory.length === 0 ? (
-                    <div className="p-12 text-center space-y-3">
+                    <div className="p-12 text-center space-y-2">
                       <p className="text-sm font-semibold text-slate-700">Belum Ada Data Ujian</p>
                       <p className="text-xs text-slate-500 max-w-md mx-auto">
                         Riwayat ujian yang telah Anda ikuti atau selesaikan akan tampil di sini secara otomatis.
                       </p>
-                      <Link
-                        to="/student/ujian"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-colors"
-                      >
-                        <span>Masuk ke Menu Ujian</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </Link>
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            <th className="py-3 pl-4 pr-2 w-10 text-center">
-                              <input
-                                type="checkbox"
-                                aria-label="Pilih semua riwayat ujian"
-                                checked={
-                                  filteredHistory.length > 0 &&
-                                  filteredHistory.every(s => s.id && selectedHistoryIds.includes(s.id))
-                                }
-                                onChange={e => {
-                                  if (e.target.checked) {
-                                    setSelectedHistoryIds(filteredHistory.map(s => s.id).filter(Boolean) as string[]);
-                                  } else {
-                                    setSelectedHistoryIds([]);
-                                  }
-                                }}
-                                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer align-middle"
-                              />
-                            </th>
-                            <th className="py-3 px-3 w-12 text-center">No</th>
+                            <th className="py-3 px-4 w-12 text-center">No</th>
                             <th className="py-3 px-4">Nama Ujian & Mata Pelajaran</th>
                             <th className="py-3 px-4 whitespace-nowrap">Waktu Pengerjaan</th>
                             <th className="py-3 px-4 text-center whitespace-nowrap">Soal Terjawab</th>
@@ -1442,27 +1383,10 @@ export default function StudentPortal() {
                             const isDisqualified = s.status === 'Didiskualifikasi';
                             const isPublished = isScorePublishedForSession(s);
                             const canShowScore = isFinished && isPublished && typeof s.score === 'number';
-                            const isSelected = !!(s.id && selectedHistoryIds.includes(s.id));
 
                             return (
-                              <tr key={s.id || idx} className={`transition-colors ${isSelected ? 'bg-blue-50/50' : 'hover:bg-slate-50/80'}`}>
-                                <td className="py-3.5 pl-4 pr-2 text-center">
-                                  <input
-                                    type="checkbox"
-                                    aria-label={`Pilih ${examTitle}`}
-                                    checked={isSelected}
-                                    onChange={e => {
-                                      if (!s.id) return;
-                                      if (e.target.checked) {
-                                        setSelectedHistoryIds(prev => (prev.includes(s.id!) ? prev : [...prev, s.id!]));
-                                      } else {
-                                        setSelectedHistoryIds(prev => prev.filter(id => id !== s.id));
-                                      }
-                                    }}
-                                    className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer align-middle"
-                                  />
-                                </td>
-                                <td className="py-3.5 px-3 text-center text-xs font-mono text-slate-400 tabular-nums">
+                              <tr key={s.id || idx} className="hover:bg-slate-50/80 transition-colors">
+                                <td className="py-3.5 px-4 text-center text-xs font-mono text-slate-400 tabular-nums">
                                   {idx + 1}
                                 </td>
                                 <td className="py-3.5 px-4">
@@ -1510,7 +1434,7 @@ export default function StudentPortal() {
                                     </div>
                                   ) : isFinished ? (
                                     <span className="text-xs text-slate-500">
-                                      {!isPublished ? 'Menunggu Rilis Guru' : typeof s.score === 'number' ? Number(s.score).toFixed(1) : 'Terkumpul'}
+                                      {!isPublished ? 'Disembunyikan Guru' : 'Terkumpul'}
                                     </span>
                                   ) : (
                                     <span className="text-xs font-mono text-slate-400">—</span>
@@ -1578,16 +1502,6 @@ export default function StudentPortal() {
                       </p>
                     </div>
                   </div>
-                </div>
-
-                <div className="pt-2 flex justify-end">
-                  <Link
-                    to="/student/ujian"
-                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-colors inline-flex items-center gap-2"
-                  >
-                    <span>Lanjut ke Menu Ujian</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
                 </div>
               </div>
             )}
