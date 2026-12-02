@@ -115,7 +115,7 @@ export default function StudentPortal() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState('');
   const [gradeSearch, setGradeSearch] = useState('');
-  const [gradeStatusFilter, setGradeStatusFilter] = useState<'all' | 'Selesai' | 'Aktif' | 'Didiskualifikasi'>('all');
+  const [gradeStatusFilter, setGradeStatusFilter] = useState<'all' | 'Selesai'>('all');
   const [confirmDeleteModal, setConfirmDeleteModal] = useState<{
     isOpen: boolean;
     items: StudentSession[];
@@ -368,12 +368,8 @@ export default function StudentPortal() {
   // Filtered grade history list
   const filteredHistory = useMemo(() => {
     return historySessions.filter(s => {
-      if (gradeStatusFilter !== 'all') {
-        if (gradeStatusFilter === 'Aktif') {
-          if (s.status !== 'Aktif' && s.status !== 'Tidak Fokus' && s.status !== 'Melanggar') return false;
-        } else if (s.status !== gradeStatusFilter) {
-          return false;
-        }
+      if (gradeStatusFilter !== 'all' && s.status !== gradeStatusFilter) {
+        return false;
       }
       if (gradeSearch.trim()) {
         const q = gradeSearch.trim().toLowerCase();
@@ -1320,13 +1316,11 @@ export default function StudentPortal() {
                       {[
                         { id: 'all', label: 'Semua' },
                         { id: 'Selesai', label: 'Selesai' },
-                        { id: 'Aktif', label: 'Berjalan' },
-                        { id: 'Didiskualifikasi', label: 'Diskualifikasi' },
                       ].map(opt => (
                         <button
                           key={opt.id}
                           type="button"
-                          onClick={() => setGradeStatusFilter(opt.id as any)}
+                          onClick={() => setGradeStatusFilter(opt.id as 'all' | 'Selesai')}
                           className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                             gradeStatusFilter === opt.id
                               ? 'bg-white text-slate-900 shadow-xs'
