@@ -429,7 +429,7 @@ export default function Exams() {
             >
               <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
                 <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-                  {editingId ? 'Edit Jadwal Ujian' : 'Buat Jadwal Ujian Baru'}
+                  {editingId ? 'Pengaturan Ujian' : 'Buat Jadwal Ujian Baru'}
                 </h3>
                 <button 
                   type="button" 
@@ -827,13 +827,6 @@ export default function Exams() {
                           </label>
                         </div>
 
-                        <div className="flex items-center space-x-2">
-                          <label className="relative inline-flex items-center cursor-pointer font-sans select-none">
-                            <input type="checkbox" className="sr-only peer" checked={formData.requireStudentPassword !== false} onChange={e => setFormData({...formData, requireStudentPassword: e.target.checked})} />
-                            <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
-                            <span className="ml-2 text-xs font-bold text-slate-700 uppercase">Wajibkan Password / PIN Siswa</span>
-                          </label>
-                        </div>
                       </div>
                     </div>
                   </div>
