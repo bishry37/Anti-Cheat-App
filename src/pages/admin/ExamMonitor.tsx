@@ -611,13 +611,13 @@ export default function ExamMonitor() {
       }
     } else if (type === 'delete' && candidateId) {
       try {
-        await deleteDoc(doc(db, 'student_sessions', candidateId));
-        showToast('Siswa berhasil dihapus');
-      } catch (err) {
         await updateDoc(doc(db, 'student_sessions', candidateId), {
           hiddenFromMonitor: true
-        }).catch(()=>{});
-        showToast('Siswa berhasil dihilangkan dari monitoring');
+        });
+        showToast('Siswa berhasil dihapus dari monitoring');
+      } catch (err) {
+        console.error(err);
+        showToast('Gagal menghapus siswa dari monitoring');
       }
     } else if (type === 'clear_history') {
       try {
@@ -631,13 +631,12 @@ export default function ExamMonitor() {
         let count = 0;
         await Promise.all(finishedSessions.map(async (s) => {
           try {
-            await deleteDoc(doc(db, 'student_sessions', s.id!));
-            count++;
-          } catch (e) {
             await updateDoc(doc(db, 'student_sessions', s.id!), {
               hiddenFromMonitor: true
-            }).catch(()=>{});
+            });
             count++;
+          } catch (e) {
+            console.warn('Gagal menyembunyikan sesi:', e);
           }
         }));
         

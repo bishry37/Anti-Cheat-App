@@ -26,6 +26,7 @@ import {
   Maximize,
   Wifi,
   ShieldAlert,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { db, withFirestoreTimeout } from '../../lib/firebase';
@@ -109,6 +110,7 @@ export default function StudentPortal() {
   }, [location.pathname]);
 
   // History / Grades state
+  const [rawHistorySessions, setRawHistorySessions] = useState<StudentSession[]>([]);
   const [historySessions, setHistorySessions] = useState<StudentSession[]>([]);
   const [examsMap, setExamsMap] = useState<Record<string, Exam>>({});
   const [subjectsMap, setSubjectsMap] = useState<Record<string, string>>({});
@@ -116,6 +118,12 @@ export default function StudentPortal() {
   const [historyError, setHistoryError] = useState('');
   const [gradeSearch, setGradeSearch] = useState('');
   const [gradeStatusFilter, setGradeStatusFilter] = useState<'all' | 'Selesai' | 'Aktif' | 'Didiskualifikasi'>('all');
+  const [selectedHistoryIds, setSelectedHistoryIds] = useState<string[]>([]);
+  const [confirmDeleteModal, setConfirmDeleteModal] = useState<{
+    isOpen: boolean;
+    items: StudentSession[];
+  }>({ isOpen: false, items: [] });
+  const [deletingHistory, setDeletingHistory] = useState(false);
 
   // Exam Token Lookup & Start state
   const [tokenInput, setTokenInput] = useState('');
@@ -205,7 +213,7 @@ export default function StudentPortal() {
       const rawList = sessSnap.docs
         .map(d => ({ ...d.data(), id: d.id } as StudentSession))
         .filter(s => {
-          if (s.hiddenFromMonitor || (s.status as string) === 'Arsip') return false;
+          if (s.hiddenFromStudent || (s.status as string) === 'Arsip') return false;
           if (allowedAdminIds.length > 0 && s.adminId && !allowedAdminIds.includes(s.adminId)) {
             return false;
           }
@@ -214,7 +222,9 @@ export default function StudentPortal() {
 
       const deduped = deduplicateStudentSessions(rawList);
       deduped.sort((a, b) => (b.endTime || b.lastActivity || b.startTime || 0) - (a.endTime || a.lastActivity || a.startTime || 0));
+      setRawHistorySessions(rawList);
       setHistorySessions(deduped);
+      setSelectedHistoryIds([]);
 
       // Fetch unique exams & subjects referenced
       const uniqueExamIds = Array.from(new Set(deduped.map(s => s.examId).filter(Boolean)));
@@ -267,14 +277,72 @@ export default function StudentPortal() {
     }
   }, [studentProfile?.studentName]);
 
+  const isScorePublishedForSession = useCallback(
+    (s: StudentSession): boolean => {
+      const ex = examsMap[s.examId];
+      if (ex) return ex.showScoreToStudent === true;
+      if (s.showScoreToStudent !== undefined) return s.showScoreToStudent === true;
+      return true;
+    },
+    [examsMap]
+  );
+
+  // Delete selected history from student's Daftar Nilai ONLY (teacher's data remains untouched)
+  const handleDeleteStudentHistory = async () => {
+    const itemsToHide = confirmDeleteModal.items;
+    if (itemsToHide.length === 0) return;
+
+    setDeletingHistory(true);
+    setHistoryError('');
+    try {
+      const targetDocIds = new Set<string>();
+      itemsToHide.forEach(item => {
+        if (item.id) targetDocIds.add(item.id);
+        rawHistorySessions.forEach(raw => {
+          if (
+            raw.id &&
+            raw.examId === item.examId &&
+            (!item.adminId || !raw.adminId || raw.adminId === item.adminId)
+          ) {
+            targetDocIds.add(raw.id);
+          }
+        });
+      });
+
+      await Promise.all(
+        Array.from(targetDocIds).map(docId =>
+          withFirestoreTimeout(
+            updateDoc(doc(db, 'student_sessions', docId), { hiddenFromStudent: true }),
+            8000,
+            'Gagal menghapus riwayat ujian. Periksa koneksi Anda.'
+          )
+        )
+      );
+
+      setRawHistorySessions(prev => prev.filter(s => !s.id || !targetDocIds.has(s.id)));
+      setHistorySessions(prev =>
+        prev.filter(
+          s =>
+            (!s.id || !targetDocIds.has(s.id)) &&
+            !itemsToHide.some(item => item.examId === s.examId && (!item.adminId || !s.adminId || item.adminId === s.adminId))
+        )
+      );
+      setSelectedHistoryIds(prev => prev.filter(id => !targetDocIds.has(id)));
+      setConfirmDeleteModal({ isOpen: false, items: [] });
+    } catch (err: any) {
+      console.error('Gagal menghapus riwayat ujian siswa:', err);
+      setHistoryError(err?.message || 'Gagal menghapus riwayat ujian. Silakan coba lagi.');
+      setConfirmDeleteModal({ isOpen: false, items: [] });
+    } finally {
+      setDeletingHistory(false);
+    }
+  };
+
   // Summary stats for Dashboard & Daftar Nilai
   const summaryStats = useMemo(() => {
     const completed = historySessions.filter(s => s.status === 'Selesai');
     const publishedScores = completed
-      .filter(s => {
-        const ex = examsMap[s.examId];
-        return ex?.showScoreToStudent === true && typeof s.score === 'number';
-      })
+      .filter(s => isScorePublishedForSession(s) && typeof s.score === 'number')
       .map(s => s.score as number);
 
     const avgScore =
@@ -588,9 +656,12 @@ export default function StudentPortal() {
             token: verifiedExam.activeToken,
             deviceId: currentDeviceId,
             examTitle: verifiedExistingSession.examTitle || verifiedExam.title,
+            subjectName: verifiedExistingSession.subjectName || verifiedSubjectName,
+            showScoreToStudent: verifiedExam.showScoreToStudent === true,
             packetName: verifiedExistingSession.packetName || assignedPacket || verifiedExam.packetName,
             studentPhoto: resolvedPhoto,
             hiddenFromMonitor: false,
+            hiddenFromStudent: false,
           }
         : {
             id: sessionDocId,
@@ -598,8 +669,10 @@ export default function StudentPortal() {
             className: verifiedExam.targetClass || verifiedClassName || studentProfile.className,
             examId: verifiedExam.id!,
             subjectId: verifiedExam.subjectId,
+            subjectName: verifiedSubjectName,
             packetName: assignedPacket,
             examTitle: verifiedExam.title,
+            showScoreToStudent: verifiedExam.showScoreToStudent === true,
             duration: verifiedExam.duration,
             remainingSeconds: Math.round(verifiedExam.duration * 60),
             token: verifiedExam.activeToken,
@@ -610,6 +683,7 @@ export default function StudentPortal() {
             adminId: verifiedExam.adminId || studentProfile.adminId,
             deviceId: currentDeviceId,
             studentPhoto: resolvedPhoto,
+            hiddenFromStudent: false,
           };
 
       const sessionData: Record<string, any> = {};
@@ -967,8 +1041,8 @@ export default function StudentPortal() {
                         <div className="divide-y divide-slate-100">
                           {historySessions.slice(0, 3).map(s => {
                             const ex = examsMap[s.examId];
-                            const subName = subjectsMap[ex?.subjectId || s.subjectId] || 'Mata Pelajaran';
-                            const canShowScore = ex?.showScoreToStudent === true && s.status === 'Selesai' && typeof s.score === 'number';
+                            const subName = subjectsMap[ex?.subjectId || s.subjectId] || s.subjectName || 'Mata Pelajaran';
+                            const canShowScore = isScorePublishedForSession(s) && s.status === 'Selesai' && typeof s.score === 'number';
                             return (
                               <div key={s.id} className="py-3 flex items-center justify-between gap-4">
                                 <div className="min-w-0">
@@ -1258,26 +1332,44 @@ export default function StudentPortal() {
                       />
                     </div>
 
-                    <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
-                      {[
-                        { id: 'all', label: 'Semua' },
-                        { id: 'Selesai', label: 'Selesai' },
-                        { id: 'Aktif', label: 'Berjalan' },
-                        { id: 'Didiskualifikasi', label: 'Diskualifikasi' },
-                      ].map(opt => (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedHistoryIds.length > 0 && (
                         <button
-                          key={opt.id}
                           type="button"
-                          onClick={() => setGradeStatusFilter(opt.id as any)}
-                          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                            gradeStatusFilter === opt.id
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
+                          onClick={() => {
+                            const items = filteredHistory.filter(s => s.id && selectedHistoryIds.includes(s.id));
+                            if (items.length > 0) {
+                              setConfirmDeleteModal({ isOpen: true, items });
+                            }
+                          }}
+                          className="px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
-                          {opt.label}
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Hapus Terpilih ({selectedHistoryIds.length})</span>
                         </button>
-                      ))}
+                      )}
+
+                      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+                        {[
+                          { id: 'all', label: 'Semua' },
+                          { id: 'Selesai', label: 'Selesai' },
+                          { id: 'Aktif', label: 'Berjalan' },
+                          { id: 'Didiskualifikasi', label: 'Diskualifikasi' },
+                        ].map(opt => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setGradeStatusFilter(opt.id as any)}
+                            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                              gradeStatusFilter === opt.id
+                                ? 'bg-white text-slate-900 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
@@ -1312,28 +1404,65 @@ export default function StudentPortal() {
                       <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            <th className="py-3 px-4 w-12 text-center">No</th>
+                            <th className="py-3 pl-4 pr-2 w-10 text-center">
+                              <input
+                                type="checkbox"
+                                aria-label="Pilih semua riwayat ujian"
+                                checked={
+                                  filteredHistory.length > 0 &&
+                                  filteredHistory.every(s => s.id && selectedHistoryIds.includes(s.id))
+                                }
+                                onChange={e => {
+                                  if (e.target.checked) {
+                                    setSelectedHistoryIds(filteredHistory.map(s => s.id).filter(Boolean) as string[]);
+                                  } else {
+                                    setSelectedHistoryIds([]);
+                                  }
+                                }}
+                                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer align-middle"
+                              />
+                            </th>
+                            <th className="py-3 px-3 w-12 text-center">No</th>
                             <th className="py-3 px-4">Nama Ujian & Mata Pelajaran</th>
                             <th className="py-3 px-4 whitespace-nowrap">Waktu Pengerjaan</th>
                             <th className="py-3 px-4 text-center whitespace-nowrap">Soal Terjawab</th>
                             <th className="py-3 px-4 whitespace-nowrap">Status</th>
                             <th className="py-3 px-4 text-right whitespace-nowrap">Nilai Akhir</th>
+                            <th className="py-3 px-4 text-center whitespace-nowrap">Aksi</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-sm">
                           {filteredHistory.map((s, idx) => {
                             const ex = examsMap[s.examId];
                             const examTitle = ex?.title || s.examTitle || 'Ujian';
-                            const subName = subjectsMap[ex?.subjectId || s.subjectId] || 'Mata Pelajaran';
+                            const subName = subjectsMap[ex?.subjectId || s.subjectId] || s.subjectName || 'Mata Pelajaran';
                             const answeredCount = s.answers ? Object.keys(s.answers).length : 0;
                             const totalQ = ex?.questionCount || 0;
                             const isFinished = s.status === 'Selesai';
                             const isDisqualified = s.status === 'Didiskualifikasi';
-                            const canShowScore = isFinished && ex?.showScoreToStudent === true && typeof s.score === 'number';
+                            const isPublished = isScorePublishedForSession(s);
+                            const canShowScore = isFinished && isPublished && typeof s.score === 'number';
+                            const isSelected = !!(s.id && selectedHistoryIds.includes(s.id));
 
                             return (
-                              <tr key={s.id || idx} className="hover:bg-slate-50/80 transition-colors">
-                                <td className="py-3.5 px-4 text-center text-xs font-mono text-slate-400 tabular-nums">
+                              <tr key={s.id || idx} className={`transition-colors ${isSelected ? 'bg-blue-50/50' : 'hover:bg-slate-50/80'}`}>
+                                <td className="py-3.5 pl-4 pr-2 text-center">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Pilih ${examTitle}`}
+                                    checked={isSelected}
+                                    onChange={e => {
+                                      if (!s.id) return;
+                                      if (e.target.checked) {
+                                        setSelectedHistoryIds(prev => (prev.includes(s.id!) ? prev : [...prev, s.id!]));
+                                      } else {
+                                        setSelectedHistoryIds(prev => prev.filter(id => id !== s.id));
+                                      }
+                                    }}
+                                    className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer align-middle"
+                                  />
+                                </td>
+                                <td className="py-3.5 px-3 text-center text-xs font-mono text-slate-400 tabular-nums">
                                   {idx + 1}
                                 </td>
                                 <td className="py-3.5 px-4">
@@ -1381,11 +1510,22 @@ export default function StudentPortal() {
                                     </div>
                                   ) : isFinished ? (
                                     <span className="text-xs text-slate-500">
-                                      {ex ? 'Menunggu Rilis Guru' : typeof s.score === 'number' ? Number(s.score).toFixed(1) : 'Terkumpul'}
+                                      {!isPublished ? 'Menunggu Rilis Guru' : typeof s.score === 'number' ? Number(s.score).toFixed(1) : 'Terkumpul'}
                                     </span>
                                   ) : (
                                     <span className="text-xs font-mono text-slate-400">—</span>
                                   )}
+                                </td>
+                                <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteModal({ isOpen: true, items: [s] })}
+                                    title="Hapus Riwayat Ujian"
+                                    aria-label={`Hapus riwayat ${examTitle}`}
+                                    className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
                                 </td>
                               </tr>
                             );
@@ -1422,10 +1562,10 @@ export default function StudentPortal() {
                     <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                     <div>
                       <h4 className="text-sm font-bold text-slate-900">
-                        Larangan Pindah Tab & Batas Pelanggaran ({setting?.maxViolations ?? 3} Kali)
+                        Larangan Pindah Tab & Batas Pelanggaran
                       </h4>
                       <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                        Sistem mencatat perpindahan tab, membuka aplikasi lain, menyalin/menempel teks, dan shortcut terlarang. Jika batas pelanggaran tercapai, sesi ujian akan dihentikan otomatis.
+                        Sistem mencatat aktivitas perpindahan tab, membuka aplikasi lain, copy-paste, dan shortcut terlarang. Sesi ujian akan dihentikan otomatis jika melampaui batas toleransi yang ditetapkan pengajar.
                       </p>
                     </div>
                   </div>
@@ -1454,6 +1594,74 @@ export default function StudentPortal() {
           </div>
         </div>
       </main>
+
+      {/* Delete Confirmation Modal for Daftar Nilai */}
+      {confirmDeleteModal.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="text-base font-bold text-slate-900">
+                  Hapus Riwayat Ujian
+                </h4>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  {confirmDeleteModal.items.length === 1 ? (
+                    <>
+                      Apakah Anda yakin ingin menghapus riwayat ujian{' '}
+                      <strong className="text-slate-900">
+                        {examsMap[confirmDeleteModal.items[0].examId]?.title ||
+                          confirmDeleteModal.items[0].examTitle ||
+                          'Ujian'}
+                      </strong>{' '}
+                      dari daftar nilai Anda?
+                    </>
+                  ) : (
+                    <>
+                      Apakah Anda yakin ingin menghapus{' '}
+                      <strong className="text-slate-900">
+                        {confirmDeleteModal.items.length} riwayat ujian
+                      </strong>{' '}
+                      terpilih dari daftar nilai Anda?
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deletingHistory}
+                onClick={() => setConfirmDeleteModal({ isOpen: false, items: [] })}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingHistory}
+                onClick={handleDeleteStudentHistory}
+                className="px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {deletingHistory ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Menghapus...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Print Portal for Single Student Exam Card */}
       {typeof document !== 'undefined' &&

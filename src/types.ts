@@ -131,6 +131,9 @@ export interface StudentSession {
   questionOrder?: string[];
   optionsOrder?: Record<string, string[]>;
   hiddenFromMonitor?: boolean;
+  hiddenFromStudent?: boolean;
+  subjectName?: string;
+  showScoreToStudent?: boolean;
 }
 
 export interface Violation {

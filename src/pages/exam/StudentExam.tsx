@@ -313,15 +313,20 @@ export default function StudentExam() {
 
     try {
       const docId = sessionVal.id || user!.uid;
-      const updateData = {
+      const updateData: Record<string, any> = {
         status: 'Selesai',
         endTime: Date.now(),
         score,
         correctCount,
         wrongCount,
         answers: cleanAnswers,
-        hiddenFromMonitor: false
+        hiddenFromMonitor: false,
+        examTitle: examVal.title || sessionVal.examTitle || 'Ujian',
+        showScoreToStudent: examVal.showScoreToStudent === true,
       };
+      if (subjectName) {
+        updateData.subjectName = subjectName;
+      }
 
       // 1. Update main session doc with setDoc merge: true (with 3-attempt strict timeout retry loop)
       let success = false;

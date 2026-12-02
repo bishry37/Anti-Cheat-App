@@ -630,29 +630,35 @@ export default function ResultReport() {
 
   const executeDelete = async () => {
     const { id, studentName } = confirmDelete;
+    const targetSession = sessions.find(s => s.id === id) || allClassSessions.find(s => s.id === id);
+    const targetExamId = targetSession?.examId || filterExam;
     setConfirmDelete(prev => ({ ...prev, isOpen: false }));
     try {
-      await deleteDoc(doc(db, 'student_sessions', id));
+      await updateDoc(doc(db, 'student_sessions', id), { hiddenFromMonitor: true });
       if (studentName && user?.uid) {
         try {
           const snap = await getDocs(query(collection(db, 'student_sessions'), where('adminId', '==', user.uid)));
           const matchingDocs = snap.docs.filter(d => {
             const data = d.data();
-            return data.studentName === studentName && data.adminId === user.uid;
+            return (
+              data.studentName === studentName &&
+              data.adminId === user.uid &&
+              (!targetExamId || data.examId === targetExamId)
+            );
           });
           for (const d of matchingDocs) {
-            await deleteDoc(d.ref).catch(() => {});
+            await updateDoc(d.ref, { hiddenFromMonitor: true }).catch(() => {});
           }
         } catch (e) {
-          console.warn("Delete duplicate session docs note:", e);
+          console.warn("Hide duplicate session docs note:", e);
         }
       }
       // Refresh local list
-      setSessions(prev => prev.filter(s => s.id !== id && s.studentName !== studentName));
-      setAllClassSessions(prev => prev.filter(s => s.id !== id && s.studentName !== studentName));
+      setSessions(prev => prev.filter(s => s.id !== id && !(s.studentName === studentName && (!targetExamId || s.examId === targetExamId))));
+      setAllClassSessions(prev => prev.filter(s => s.id !== id && !(s.studentName === studentName && (!targetExamId || s.examId === targetExamId))));
       showToast('Hasil ujian berhasil dihapus');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, 'student_sessions');
+      handleFirestoreError(err, OperationType.UPDATE, 'student_sessions');
     }
   };
 
@@ -663,6 +669,8 @@ export default function ResultReport() {
     setLoading(true);
     try {
       if (!user?.uid) return;
+      const exObj = exams[examId];
+      const subName = exObj?.subjectId ? subjectsMap[exObj.subjectId] : undefined;
       const snap = await withFirestoreTimeout(
         getDocs(query(collection(db, 'student_sessions'), where('adminId', '==', user.uid))),
         12000
@@ -671,8 +679,17 @@ export default function ResultReport() {
         const data = d.data();
         return data.examId === examId && data.adminId === user.uid;
       });
-      const deletePromises = matchingDocs.map(d => withFirestoreTimeout(deleteDoc(d.ref), 12000));
-      await Promise.all(deletePromises);
+      const hidePromises = matchingDocs.map(d => {
+        const data = d.data() as StudentSession;
+        const payload: Record<string, any> = { hiddenFromMonitor: true };
+        if (exObj?.title && !data.examTitle) payload.examTitle = exObj.title;
+        if (subName && !data.subjectName) payload.subjectName = subName;
+        if (exObj && data.showScoreToStudent === undefined) {
+          payload.showScoreToStudent = exObj.showScoreToStudent === true;
+        }
+        return withFirestoreTimeout(updateDoc(d.ref, payload), 12000);
+      });
+      await Promise.all(hidePromises);
       
       try {
         await withFirestoreTimeout(deleteDoc(doc(db, 'exams', examId)), 12000);
