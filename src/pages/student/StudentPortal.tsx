@@ -40,6 +40,7 @@ import {
 } from 'firebase/firestore';
 import { Exam, Setting, StudentSession, Subject } from '../../types';
 import { StudentExamCard } from '../../components/StudentExamCard';
+import { StudentScoreChart } from '../../components/StudentScoreChart';
 import { deduplicateStudentSessions } from '../../utils/sessionUtils';
 import brandLogo from '../../assets/images/logo1.png';
 
@@ -138,7 +139,7 @@ export default function StudentPortal() {
     items: StudentSession[];
   }>({ isOpen: false, items: [] });
   const [deletingHistory, setDeletingHistory] = useState(false);
-  const hasLoadedHistoryOnceRef = useRef(false);
+  const lastHistoryFetchRef = useRef<number>(0);
 
   // Exam Token Lookup & Start state
   const [tokenInput, setTokenInput] = useState('');
@@ -280,20 +281,20 @@ export default function StudentPortal() {
       console.error('Gagal memuat riwayat ujian siswa:', err);
       setHistoryError(err?.message || 'Gagal memuat riwayat nilai.');
     } finally {
+      lastHistoryFetchRef.current = Date.now();
       setLoadingHistory(false);
     }
   }, [studentProfile, allowedAdminIds]);
 
   useEffect(() => {
     if (studentProfile) {
-      hasLoadedHistoryOnceRef.current = true;
       fetchStudentHistory();
     }
   }, [studentProfile?.studentName]);
 
   useEffect(() => {
-    if (studentProfile && activeTab === 'nilai') {
-      if (hasLoadedHistoryOnceRef.current) {
+    if (studentProfile && (activeTab === 'nilai' || activeTab === 'dashboard')) {
+      if (lastHistoryFetchRef.current > 0 && Date.now() - lastHistoryFetchRef.current > 4000) {
         fetchStudentHistory();
       }
     }
@@ -1030,6 +1031,15 @@ export default function StudentPortal() {
                     </div>
                   </div>
                 </div>
+
+                {/* Grafik Nilai Siswa */}
+                <StudentScoreChart
+                  sessions={historySessions}
+                  examsMap={examsMap}
+                  subjectsMap={subjectsMap}
+                  isScorePublishedForSession={isScorePublishedForSession}
+                  loading={loadingHistory}
+                />
               </div>
             )}
 
